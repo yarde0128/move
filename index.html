@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-  <title>Neon Shockwave Dodge</title>
+  <title>桃桃的云端大逃亡</title>
   <style>
     html,
     body {
@@ -11,7 +11,7 @@
       height: 100%;
       margin: 0;
       overflow: hidden;
-      background: #0b0c10;
+      background: #fff0f6;
       position: fixed;
       inset: 0;
       touch-action: none;
@@ -26,9 +26,7 @@
       inset: 0;
       width: 100%;
       height: 100%;
-      background: #0b0c10;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
+      background: #fff0f6;
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
@@ -36,16 +34,20 @@
   </style>
 </head>
 <body>
-  <canvas id="gameCanvas" aria-label="Neon shockwave dodge game"></canvas>
+  <canvas id="gameCanvas" aria-label="桃桃的云端大逃亡游戏画面"></canvas>
 
   <script>
     'use strict';
 
-    const BG_COLOR = '#0b0c10';
-    const NEON_PINK = '#ff3366';
-    const CYAN = '#40f8ff';
-    const GREEN = '#44ff99';
-    const YELLOW = '#ffe66d';
+    const BG_COLOR = '#fff4f8';
+    const NEON_PINK = '#ef5b89';
+    const CYAN = '#67c7d9';
+    const GREEN = '#71bf9a';
+    const YELLOW = '#f6c95d';
+    const COCOA = '#513847';
+    const PAPER = '#fffafc';
+    const CHARACTER_IMAGE = new Image();
+    CHARACTER_IMAGE.src = 'assets/momo-run.png';
 
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -137,26 +139,22 @@
       draw(ctx) {
         ctx.save();
         const warningFlash = this.hazardWarning && Math.floor(performance.now() / 90) % 2 === 0;
-        ctx.fillStyle = this.currentLayer === 0 ? '#141821' : (this.isHazardous ? '#341224' : '#131c2a');
+        ctx.fillStyle = this.currentLayer === 0 ? '#f7d7e2' : (this.isHazardous ? '#f7a9bd' : '#fff8fb');
         ctx.fillRect(Math.floor(this.x), Math.floor(this.y), Math.floor(this.width), Math.floor(this.height));
 
-        ctx.fillStyle = this.currentLayer === 0 ? '#2bd6ff' : (this.isHazardous || warningFlash ? NEON_PINK : '#ff4f8b');
-        ctx.globalAlpha = 0.8;
-        ctx.fillRect(Math.floor(this.x), Math.floor(this.y), Math.floor(this.width), 3);
+        ctx.fillStyle = this.currentLayer === 0 ? '#fffafc' : (this.isHazardous || warningFlash ? '#fff1f5' : '#ffffff');
+        ctx.fillRect(Math.floor(this.x), Math.floor(this.y), Math.floor(this.width), 7);
+        ctx.strokeStyle = COCOA;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(Math.floor(this.x), Math.floor(this.y), Math.floor(this.width), Math.floor(this.height));
 
         ctx.globalAlpha = 1;
-        const tile = 16;
+        const tile = 24;
         for (let px = Math.floor(this.x); px < this.x + this.width; px += tile) {
-          for (let py = Math.floor(this.y + 8); py < this.y + this.height; py += tile) {
-            const odd = ((px / tile) + (py / tile)) % 2 === 0;
-            ctx.fillStyle = odd ? '#1f2a38' : '#0f1118';
-            ctx.fillRect(px + 1, py + 1, tile - 3, 5);
-          }
-        }
-
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        for (let px = Math.floor(this.x + 4); px < this.x + this.width; px += 32) {
-          ctx.fillRect(px, Math.floor(this.y + 7), 6, 2);
+          ctx.fillStyle = px % 48 === 0 ? '#efb8ca' : '#f3c9d7';
+          ctx.beginPath();
+          ctx.arc(px + 12, this.y + 20, 4, 0, Math.PI * 2);
+          ctx.fill();
         }
 
         if (this.hazardWarning || this.isHazardous) {
@@ -232,9 +230,9 @@
           return;
         }
 
-        ctx.fillStyle = '#202536';
+        ctx.fillStyle = '#eab3c7';
         ctx.fillRect(x, y, w, h);
-        ctx.fillStyle = '#111520';
+        ctx.fillStyle = '#fff7fa';
         ctx.fillRect(x + 4, y + 4, w - 8, h - 8);
 
         const block = 16;
@@ -243,16 +241,16 @@
             const offset = ((by - y) / block) % 2 === 0 ? 0 : 8;
             const px = bx + offset;
             if (px + 10 > x + w - 4) continue;
-            ctx.fillStyle = ((bx + by) / block) % 2 === 0 ? '#27324a' : '#182033';
+            ctx.fillStyle = ((bx + by) / block) % 2 === 0 ? '#f7ccda' : '#f2b8ca';
             ctx.fillRect(px, by, 12, 12);
-            ctx.fillStyle = 'rgba(64,248,255,0.18)';
+            ctx.fillStyle = 'rgba(255,255,255,0.72)';
             ctx.fillRect(px, by, 12, 2);
           }
         }
 
-        ctx.fillStyle = 'rgba(255,51,102,0.7)';
+        ctx.fillStyle = '#ef5b89';
         ctx.fillRect(x, y, 3, h);
-        ctx.fillStyle = 'rgba(64,248,255,0.65)';
+        ctx.fillStyle = '#8ed7de';
         ctx.fillRect(x + w - 3, y, 3, h);
 
         if (this.variant === 'antenna') {
@@ -920,6 +918,26 @@
         ctx.save();
         if (flickerOff) {
           ctx.globalAlpha = 0.42;
+        }
+        if (CHARACTER_IMAGE.complete && CHARACTER_IMAGE.naturalWidth) {
+          const spriteSize = 86;
+          const bounce = state === 'JUMP' ? -5 : state === 'FALL' ? 2 : (isRun ? Math.sin(this.walkTimer) * 2 : bob);
+          ctx.translate(px + this.width / 2, py + this.height / 2);
+          ctx.scale(this.facing, 1);
+          ctx.imageSmoothingEnabled = true;
+          ctx.shadowColor = 'rgba(81,56,71,0.24)';
+          ctx.shadowBlur = 8;
+          ctx.drawImage(CHARACTER_IMAGE, -spriteSize / 2, -spriteSize + 25 + bounce, spriteSize, spriteSize);
+          ctx.shadowBlur = 0;
+          if (this.hurtFlashTimer > 0) {
+            ctx.globalAlpha = 0.28;
+            ctx.fillStyle = NEON_PINK;
+            ctx.beginPath();
+            ctx.arc(0, -5, 27, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+          return;
         }
         ctx.translate(px + this.width / 2, py + this.height / 2);
         ctx.scale(this.facing, 1);
@@ -2208,14 +2226,14 @@
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '700 13px "Courier New", monospace';
+        ctx.font = '800 13px system-ui, sans-serif';
 
         ctx.globalAlpha = this.joystickActive ? 0.72 : 0.48;
         ctx.shadowColor = CYAN;
         ctx.shadowBlur = this.joystickActive ? 16 : 8;
-        ctx.fillStyle = 'rgba(5, 8, 14, 0.72)';
-        ctx.strokeStyle = CYAN;
-        ctx.lineWidth = 2;
+        ctx.fillStyle = 'rgba(255,250,252,0.82)';
+        ctx.strokeStyle = COCOA;
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(base.x, base.y, base.radius, 0, Math.PI * 2);
         ctx.fill();
@@ -2223,23 +2241,23 @@
 
         ctx.shadowBlur = 0;
         ctx.globalAlpha = 0.42;
-        ctx.fillStyle = CYAN;
+        ctx.fillStyle = '#f3a7c0';
         ctx.fillRect(base.x - base.radius * 0.66, base.y - 5, base.radius * 1.32, 10);
         ctx.fillRect(base.x - 4, base.y - 16, 8, 32);
 
         ctx.globalAlpha = this.joystickActive ? 0.95 : 0.7;
         ctx.shadowColor = this.touchMoveDirection === 0 ? CYAN : NEON_PINK;
         ctx.shadowBlur = this.joystickActive ? 14 : 8;
-        ctx.fillStyle = this.touchMoveDirection === 0 ? 'rgba(64, 248, 255, 0.82)' : 'rgba(255, 51, 102, 0.9)';
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
+        ctx.fillStyle = this.touchMoveDirection === 0 ? '#ffffff' : '#ef7ba0';
+        ctx.strokeStyle = COCOA;
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(knob.x, knob.y, knob.radius, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        this.drawTouchButton(ctx, this.dropButton, 'DROP', this.dropButtonActive, CYAN);
-        this.drawTouchButton(ctx, this.jumpButton, 'JUMP', this.jumpButtonActive, NEON_PINK);
+        this.drawTouchButton(ctx, this.dropButton, '下落', this.dropButtonActive, CYAN);
+        this.drawTouchButton(ctx, this.jumpButton, '跳跃', this.jumpButtonActive, NEON_PINK);
 
         ctx.restore();
       }
@@ -2249,9 +2267,9 @@
         ctx.globalAlpha = active ? 0.94 : 0.62;
         ctx.shadowColor = color;
         ctx.shadowBlur = active ? 18 : 10;
-        ctx.fillStyle = 'rgba(5, 8, 14, 0.78)';
-        ctx.strokeStyle = color;
-        ctx.lineWidth = active ? 3 : 2;
+        ctx.fillStyle = active ? color : 'rgba(255,250,252,0.88)';
+        ctx.strokeStyle = COCOA;
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(button.x, button.y, button.radius, 0, Math.PI * 2);
         ctx.fill();
@@ -2259,14 +2277,14 @@
 
         ctx.shadowBlur = 0;
         ctx.globalAlpha = active ? 0.95 : 0.52;
-        ctx.fillStyle = color;
+        ctx.fillStyle = active ? '#fff' : color;
         const pixel = Math.max(4, Math.floor(button.radius * 0.12));
         ctx.fillRect(button.x - pixel * 3, button.y - button.radius * 0.44, pixel * 6, pixel);
         ctx.fillRect(button.x - pixel * 3, button.y + button.radius * 0.38, pixel * 6, pixel);
 
         ctx.globalAlpha = 1;
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `800 ${Math.floor(clamp(button.radius * 0.34, 12, 15))}px "Courier New", monospace`;
+        ctx.fillStyle = active ? '#ffffff' : COCOA;
+        ctx.font = `900 ${Math.floor(clamp(button.radius * 0.34, 13, 16))}px system-ui, sans-serif`;
         ctx.fillText(label, button.x, button.y + 1);
         ctx.restore();
       }
@@ -2282,19 +2300,32 @@
 
       drawBackground(ctx) {
         ctx.save();
-        ctx.fillStyle = 'rgba(64,248,255,0.08)';
-        for (let x = 0; x < this.width; x += 48) {
-          ctx.fillRect(x, 0, 1, this.height);
+        const sky = ctx.createLinearGradient(0, 0, 0, this.height);
+        sky.addColorStop(0, '#cfeaf2');
+        sky.addColorStop(0.48, '#fceaf2');
+        sky.addColorStop(1, '#fff7d9');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, this.width, this.height);
+        ctx.globalAlpha = 0.65;
+        for (let i = 0; i < 12; i += 1) {
+          const x = (i * 197 + 33) % Math.max(1, this.width);
+          const y = 74 + ((i * 91) % Math.max(100, this.height * 0.55));
+          const r = 12 + (i % 3) * 7;
+          ctx.fillStyle = i % 3 === 0 ? '#fff6bd' : '#ffffff';
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.arc(x + r, y + 4, r * 0.75, 0, Math.PI * 2);
+          ctx.arc(x - r, y + 7, r * 0.65, 0, Math.PI * 2);
+          ctx.fill();
         }
-        ctx.fillStyle = 'rgba(255,51,102,0.06)';
-        for (let y = 0; y < this.height; y += 48) {
-          ctx.fillRect(0, y, this.width, 1);
-        }
-        ctx.fillStyle = 'rgba(255,255,255,0.035)';
-        for (let i = 0; i < 28; i += 1) {
-          const x = (i * 173) % Math.max(1, this.width);
-          const y = (i * 97) % Math.max(1, this.height);
-          ctx.fillRect(x, y, 2, 2);
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = '#ef8fb0';
+        for (let i = 0; i < 22; i += 1) {
+          const x = (i * 137) % Math.max(1, this.width);
+          const y = (i * 73) % Math.max(1, this.height - 100);
+          ctx.beginPath();
+          ctx.arc(x, y, 2 + (i % 2), 0, Math.PI * 2);
+          ctx.fill();
         }
         ctx.restore();
       }
@@ -2302,11 +2333,11 @@
       drawCountdown(ctx) {
         const remaining = Math.max(0, Math.ceil(this.totalDuration - (this.elapsedTime || 0)));
         ctx.save();
-        ctx.globalAlpha = 0.05;
-        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.055;
+        ctx.fillStyle = COCOA;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = `900 ${Math.floor(Math.min(this.width, this.height) * 0.42)}px "Courier New", monospace`;
+        ctx.font = `900 ${Math.floor(Math.min(this.width, this.height) * 0.42)}px system-ui, sans-serif`;
         ctx.fillText(String(remaining), this.width / 2, this.height / 2);
         ctx.restore();
       }
@@ -2317,16 +2348,19 @@
 
       drawMenuButton(ctx, rect, label, color) {
         ctx.save();
-        ctx.fillStyle = 'rgba(5, 8, 14, 0.78)';
-        ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
-        ctx.strokeStyle = color;
+        const radius = Math.min(16, rect.height / 2);
+        ctx.beginPath();
+        ctx.roundRect(rect.x, rect.y, rect.width, rect.height, radius);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = COCOA;
         ctx.lineWidth = 3;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 14;
-        ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+        ctx.stroke();
+        ctx.shadowColor = 'rgba(81,56,71,0.22)';
+        ctx.shadowBlur = 0;
         ctx.shadowBlur = 0;
         ctx.fillStyle = '#ffffff';
-        ctx.font = `800 ${Math.floor(clamp(rect.width * 0.14, 15, 22))}px "Courier New", monospace`;
+        ctx.font = `900 ${Math.floor(clamp(rect.width * 0.085, 14, 19))}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2 + 1);
@@ -2335,56 +2369,110 @@
 
       drawStageMenu(ctx) {
         ctx.save();
-        ctx.globalAlpha = 0.86;
-        ctx.fillStyle = '#05070c';
+        ctx.globalAlpha = 1;
+        const bg = ctx.createLinearGradient(0, 0, 0, this.height);
+        bg.addColorStop(0, '#bfe6ef');
+        bg.addColorStop(0.52, '#ffeaf2');
+        bg.addColorStop(1, '#fff7cf');
+        ctx.fillStyle = bg;
         ctx.fillRect(0, 0, this.width, this.height);
 
         const centerX = this.width / 2;
         const centerY = this.height / 2;
-        ctx.globalAlpha = 1;
+        const compact = this.width > this.height && this.height < 480;
+        const portrait = this.width < 640 && this.height >= this.width;
+        const mascotSize = portrait ? clamp(this.width * 0.58, 200, 250) : (compact ? Math.min(190, this.height * 0.64) : clamp(this.width * 0.34, 190, 330));
+        const mascotX = portrait ? centerX + 22 : (compact ? centerX + this.width * 0.25 : centerX + Math.min(this.width * 0.28, 260));
+        const mascotY = portrait ? Math.min(this.height - mascotSize * 0.52 - 28, centerY + 155) : (compact ? centerY + 12 : centerY + 35);
+        if (CHARACTER_IMAGE.complete && CHARACTER_IMAGE.naturalWidth) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.shadowColor = 'rgba(81,56,71,.2)';
+          ctx.shadowBlur = 18;
+          ctx.drawImage(CHARACTER_IMAGE, mascotX - mascotSize / 2, mascotY - mascotSize / 2, mascotSize, mascotSize);
+          ctx.shadowBlur = 0;
+        }
+
+        const contentX = compact ? centerX - this.width * 0.23 : (this.width < 640 ? centerX : centerX - Math.min(this.width * 0.22, 210));
+        const top = compact ? centerY - 122 : Math.max(70, centerY - 220);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.shadowColor = CYAN;
-        ctx.shadowBlur = 20;
-        ctx.fillStyle = CYAN;
-        ctx.font = `900 ${clamp(this.width * 0.07, 34, 72)}px "Courier New", monospace`;
-        ctx.fillText('NEON DODGE', centerX, centerY - 150);
+        ctx.fillStyle = COCOA;
+        ctx.font = `900 ${clamp(this.width * (compact ? 0.052 : 0.075), 30, 66)}px system-ui, sans-serif`;
+        ctx.fillText('桃桃的云端大逃亡', contentX, top);
         ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(255,255,255,0.82)';
-        ctx.font = '18px "Courier New", monospace';
-        ctx.fillText('SELECT STAGE', centerX, centerY - 102);
+        ctx.fillStyle = '#a75a73';
+        ctx.font = `800 ${compact ? 13 : 16}px system-ui, sans-serif`;
+        ctx.fillText('躲开障碍，坚持到倒计时结束！', contentX, top + (compact ? 38 : 52));
 
-        const buttonWidth = clamp(this.width * 0.34, this.width > this.height ? 150 : 180, this.width > this.height ? 220 : 260);
-        const buttonHeight = this.width > this.height && this.height < 430 ? 48 : 58;
-        const gap = 22;
+        const buttonWidth = compact ? clamp(this.width * 0.25, 150, 210) : clamp(this.width * 0.34, 180, 250);
+        const buttonHeight = compact ? 46 : 56;
+        const gap = compact ? 12 : 16;
+        const firstY = top + (compact ? 64 : 86);
         this.menuButtons = [
           {
             stage: 1,
-            x: centerX - buttonWidth / 2,
-            y: centerY - buttonHeight - gap / 2,
+            x: contentX - buttonWidth / 2,
+            y: firstY,
             width: buttonWidth,
             height: buttonHeight
           },
           {
             stage: 2,
-            x: centerX - buttonWidth / 2,
-            y: centerY + gap / 2,
+            x: contentX - buttonWidth / 2,
+            y: firstY + buttonHeight + gap,
             width: buttonWidth,
             height: buttonHeight
           }
         ];
 
-        this.drawMenuButton(ctx, this.menuButtons[0], 'STAGE 1', CYAN);
-        this.drawMenuButton(ctx, this.menuButtons[1], 'STAGE 2', NEON_PINK);
+        this.drawMenuButton(ctx, this.menuButtons[0], '第一关 · 云朵练习', '#67c7d9');
+        this.drawMenuButton(ctx, this.menuButtons[1], '第二关 · 星光危机', '#ef7ba0');
 
-        ctx.fillStyle = 'rgba(255,255,255,0.62)';
-        ctx.font = `${this.width > this.height && this.height < 430 ? 12 : 14}px "Courier New", monospace`;
-        ctx.fillText('STAGE 2: 45s / THREE PLATFORMS / LASER PATTERNS', centerX, centerY + 116);
+        ctx.fillStyle = '#7d6572';
+        ctx.font = `700 ${compact ? 11 : 13}px system-ui, sans-serif`;
+        ctx.fillText('电脑：方向键移动 · 空格跳跃 · S 下落', contentX, firstY + buttonHeight * 2 + gap + 26);
         ctx.restore();
       }
 
       drawHud(ctx) {
         const remaining = Math.max(0, this.totalDuration - this.elapsedTime);
+        const compact = this.width < 700 || (this.width > this.height && this.height < 480);
+        const pad = compact ? 12 : 20;
+        const panelH = compact ? 54 : 66;
+        const panelW = Math.min(this.width - pad * 2, compact ? 352 : 470);
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(pad, pad, panelW, panelH, 16);
+        ctx.fillStyle = 'rgba(255,250,252,0.88)';
+        ctx.fill();
+        ctx.strokeStyle = COCOA;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = COCOA;
+        ctx.font = `900 ${compact ? 13 : 16}px system-ui, sans-serif`;
+        ctx.fillText(this.currentStage === 2 ? '星光危机' : '云朵练习', pad + 14, pad + (compact ? 17 : 20));
+        ctx.fillStyle = '#9d6c7d';
+        ctx.font = `700 ${compact ? 11 : 13}px system-ui, sans-serif`;
+        ctx.fillText(`危险等级 ${Math.min(5, 1 + Math.floor(this.elapsedTime / 12))}`, pad + 14, pad + (compact ? 38 : 46));
+        ctx.textAlign = 'right';
+        ctx.fillStyle = remaining < 10 ? NEON_PINK : COCOA;
+        ctx.font = `900 ${compact ? 23 : 29}px system-ui, sans-serif`;
+        ctx.fillText(`${Math.ceil(remaining)}s`, pad + panelW - 14, pad + panelH / 2);
+        ctx.textAlign = 'left';
+        for (let i = 0; i < this.player.maxHP; i += 1) {
+          const x = pad + (compact ? 102 : 126) + i * (compact ? 22 : 27);
+          const y = pad + panelH / 2;
+          ctx.fillStyle = i < this.player.currentHP ? NEON_PINK : '#eadbe1';
+          ctx.beginPath();
+          ctx.arc(x - 4, y - 3, compact ? 6 : 7, 0, Math.PI * 2);
+          ctx.arc(x + 4, y - 3, compact ? 6 : 7, 0, Math.PI * 2);
+          ctx.lineTo(x, y + (compact ? 9 : 11));
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+        return;
         const groundNext = Math.max(0, this.nextGroundWaveTime - this.elapsedTime);
         const airNext = Math.max(0, this.nextAirWaveTime - this.elapsedTime);
         const dangerLevel = Math.min(5, 1 + Math.floor(this.elapsedTime / 12));
@@ -2430,6 +2518,42 @@
       }
 
       drawEndOverlay(ctx) {
+        {
+          const win = this.gameState === 'victory';
+          const centerX = this.width / 2;
+          const centerY = this.height / 2;
+          const compact = this.width > this.height && this.height < 460;
+          ctx.save();
+          ctx.globalAlpha = this.overlayAlpha * 0.92;
+          ctx.fillStyle = '#fff4f8';
+          ctx.fillRect(0, 0, this.width, this.height);
+          ctx.globalAlpha = this.overlayAlpha;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = COCOA;
+          ctx.font = `900 ${clamp(this.width * 0.075, 38, 74)}px system-ui, sans-serif`;
+          ctx.fillText(win ? '挑战成功！' : '再试一次吧', centerX, centerY - (compact ? 70 : 110));
+          ctx.fillStyle = '#a75a73';
+          ctx.font = `800 ${compact ? 14 : 18}px system-ui, sans-serif`;
+          ctx.fillText(`坚持了 ${this.finalTime.toFixed(1)} 秒`, centerX, centerY - (compact ? 26 : 52));
+
+          const hasNextStage = win && this.currentStage === 1;
+          const totalButtons = hasNextStage ? 3 : 2;
+          const gap = compact ? 8 : 12;
+          const buttonWidth = clamp((this.width - 40 - gap * (totalButtons - 1)) / totalButtons, 88, 160);
+          const buttonHeight = compact ? 44 : 52;
+          const totalWidth = buttonWidth * totalButtons + gap * (totalButtons - 1);
+          const startX = centerX - totalWidth / 2;
+          const buttonY = centerY + (compact ? 4 : 8);
+          this.replayButton = { x: startX, y: buttonY, width: buttonWidth, height: buttonHeight };
+          this.menuButton = { x: startX + buttonWidth + gap, y: buttonY, width: buttonWidth, height: buttonHeight };
+          this.nextStageButton = { x: hasNextStage ? startX + (buttonWidth + gap) * 2 : -9999, y: buttonY, width: buttonWidth, height: buttonHeight };
+          this.drawMenuButton(ctx, this.replayButton, '重新挑战', '#ef7ba0');
+          this.drawMenuButton(ctx, this.menuButton, '返回首页', '#67c7d9');
+          if (hasNextStage) this.drawMenuButton(ctx, this.nextStageButton, '下一关', '#71bf9a');
+          ctx.restore();
+          return;
+        }
         ctx.save();
         ctx.globalAlpha = this.overlayAlpha * 0.82;
         ctx.fillStyle = '#05070c';
