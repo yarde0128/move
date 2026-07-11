@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-  <title>桃桃的云端大逃亡</title>
+  <title>塔菲大冒险</title>
   <style>
     html,
     body {
@@ -34,7 +34,7 @@
   </style>
 </head>
 <body>
-  <canvas id="gameCanvas" aria-label="桃桃的云端大逃亡游戏画面"></canvas>
+  <canvas id="gameCanvas" aria-label="塔菲大冒险游戏画面"></canvas>
 
   <script>
     'use strict';
@@ -739,6 +739,11 @@
         this.dropThroughTimer = 0;
         this.hurtFlashTimer = 0;
         this.walkTimer = 0;
+        this.animationClock = 0;
+        this.moveBlend = 0;
+        this.airBlend = 0;
+        this.visualLean = 0;
+        this.landingTimer = 0;
         this.isMoving = false;
         this.animationState = 'IDLE';
       }
@@ -757,6 +762,7 @@
       }
 
       update(game, frameScale, deltaSeconds) {
+        const wasGrounded = this.onGround;
         if (this.isInvincible) {
           this.invincibleTimer -= deltaSeconds;
           if (this.invincibleTimer <= 0) {
@@ -770,11 +776,18 @@
         if (this.dropThroughTimer > 0) {
           this.dropThroughTimer -= deltaSeconds;
         }
+        if (this.landingTimer > 0) {
+          this.landingTimer = Math.max(0, this.landingTimer - deltaSeconds);
+        }
 
         const left = game.keys.has('KeyA') || game.keys.has('ArrowLeft');
         const right = game.keys.has('KeyD') || game.keys.has('ArrowRight');
         const keyboardDirection = (right ? 1 : 0) - (left ? 1 : 0);
         const direction = Math.sign(keyboardDirection + game.touchMoveDirection);
+        const response = clamp(deltaSeconds * 10, 0, 1);
+        this.moveBlend += ((direction !== 0 ? 1 : 0) - this.moveBlend) * response;
+        this.visualLean += ((direction * 0.055) - this.visualLean) * clamp(deltaSeconds * 8, 0, 1);
+        this.animationClock += deltaSeconds * (direction !== 0 ? 3.8 : 0.8);
 
         if (direction !== 0) {
           this.facing = direction;
@@ -807,6 +820,10 @@
 
         this.moveHorizontally(game, direction, frameScale);
         this.moveVertically(game, frameScale);
+        if (!wasGrounded && this.onGround) {
+          this.landingTimer = 0.18;
+        }
+        this.airBlend += ((!this.onGround ? 1 : 0) - this.airBlend) * clamp(deltaSeconds * 13, 0, 1);
         if (!this.onGround) {
           this.animationState = this.yVelocity < 0 ? 'JUMP' : 'FALL';
         } else {
@@ -928,22 +945,48 @@
         if (flickerOff) {
           ctx.globalAlpha = 0.42;
         }
-        let sprite = CHARACTER_FRAMES.idle;
-        if (isRun) sprite = frame < 2 ? CHARACTER_FRAMES.runA : CHARACTER_FRAMES.runB;
-        if (state === 'JUMP' || state === 'FALL') sprite = CHARACTER_FRAMES.jump;
-        if (sprite.complete && sprite.naturalWidth) {
+        const spritesReady = Object.values(CHARACTER_FRAMES).every((image) => image.complete && image.naturalWidth);
+        if (spritesReady) {
           const spriteSize = 74;
-          const idleBreath = state === 'IDLE' ? Math.sin(this.walkTimer * 1.8) * 1.2 : 0;
-          const runBounce = isRun ? Math.abs(Math.sin(this.walkTimer * Math.PI / 2)) * -2 : 0;
-          const airTilt = state === 'JUMP' ? -0.07 : (state === 'FALL' ? 0.06 : 0);
-          ctx.translate(px + this.width / 2, py + this.height / 2);
-          ctx.scale(this.facing, 1);
-          ctx.rotate(airTilt * this.facing);
+          const runWave = 0.5 - Math.cos(this.animationClock * Math.PI * 2) * 0.5;
+          const runBounce = -Math.abs(Math.sin(this.animationClock * Math.PI * 2)) * 2.4 * this.moveBlend;
+          const idleBreath = Math.sin(this.animationClock * Math.PI * 2) * 0.8 * (1 - this.moveBlend);
+          const idleSway = Math.sin(this.animationClock * Math.PI) * 0.012 * (1 - this.moveBlend);
+          const landingWave = this.landingTimer > 0 ? Math.sin((this.landingTimer / 0.18) * Math.PI) : 0;
+          const rising = clamp(-this.yVelocity / 15, 0, 1) * this.airBlend;
+          const falling = clamp(this.yVelocity / 15, 0, 1) * this.airBlend;
+          const scaleX = 1 + landingWave * 0.12 - rising * 0.05 + falling * 0.025;
+          const scaleY = 1 - landingWave * 0.1 + rising * 0.07 - falling * 0.025;
+          const airTilt = state === 'JUMP' ? -0.045 * this.facing : (state === 'FALL' ? 0.035 * this.facing : 0);
+          const anchorX = px + this.width / 2;
+          const anchorY = py + this.height + 3;
+
+          ctx.globalAlpha *= 0.18 + (1 - this.airBlend) * 0.22;
+          ctx.fillStyle = COCOA;
+          ctx.beginPath();
+          ctx.ellipse(anchorX, anchorY - 2, 17 - this.airBlend * 5, 4 - this.airBlend * 1.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = flickerOff ? 0.42 : 1;
+          ctx.translate(anchorX, anchorY + runBounce + idleBreath);
+          ctx.rotate(this.visualLean + idleSway + airTilt);
+          ctx.scale(this.facing * scaleX, scaleY);
           ctx.imageSmoothingEnabled = true;
           ctx.shadowColor = 'rgba(81,56,71,0.24)';
-          ctx.shadowBlur = 8;
-          ctx.drawImage(sprite, -spriteSize / 2, -spriteSize / 2 - 17 + idleBreath + runBounce, spriteSize, spriteSize);
+          ctx.shadowBlur = 6;
+
+          const baseAlpha = ctx.globalAlpha;
+          const drawFrame = (image, alpha) => {
+            if (alpha <= 0.01) return;
+            ctx.globalAlpha = baseAlpha * alpha;
+            ctx.drawImage(image, -spriteSize / 2, -spriteSize + 3, spriteSize, spriteSize);
+          };
+          const groundAlpha = 1 - this.airBlend;
+          drawFrame(CHARACTER_FRAMES.idle, groundAlpha * (1 - this.moveBlend));
+          drawFrame(CHARACTER_FRAMES.runA, groundAlpha * this.moveBlend * (1 - runWave));
+          drawFrame(CHARACTER_FRAMES.runB, groundAlpha * this.moveBlend * runWave);
+          drawFrame(CHARACTER_FRAMES.jump, this.airBlend);
           ctx.shadowBlur = 0;
+          ctx.globalAlpha = baseAlpha;
           if (this.hurtFlashTimer > 0) {
             ctx.globalAlpha = 0.28;
             ctx.fillStyle = NEON_PINK;
@@ -2414,7 +2457,7 @@
         ctx.textBaseline = 'middle';
         ctx.fillStyle = COCOA;
         ctx.font = `900 ${clamp(this.width * (compact ? 0.052 : 0.075), 30, 66)}px system-ui, sans-serif`;
-        ctx.fillText('桃桃的云端大逃亡', contentX, top);
+        ctx.fillText('塔菲大冒险', contentX, top);
         ctx.shadowBlur = 0;
         ctx.fillStyle = '#a75a73';
         ctx.font = `800 ${compact ? 13 : 16}px system-ui, sans-serif`;
