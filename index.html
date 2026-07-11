@@ -46,8 +46,17 @@
     const YELLOW = '#f6c95d';
     const COCOA = '#513847';
     const PAPER = '#fffafc';
-    const CHARACTER_IMAGE = new Image();
-    CHARACTER_IMAGE.src = 'assets/momo-run.png';
+    const loadCharacterFrame = (src) => {
+      const image = new Image();
+      image.src = src;
+      return image;
+    };
+    const CHARACTER_FRAMES = {
+      idle: loadCharacterFrame('assets/momo-idle.png'),
+      runA: loadCharacterFrame('assets/momo-run-a.png'),
+      runB: loadCharacterFrame('assets/momo-run-b.png'),
+      jump: loadCharacterFrame('assets/momo-jump.png')
+    };
 
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -919,15 +928,21 @@
         if (flickerOff) {
           ctx.globalAlpha = 0.42;
         }
-        if (CHARACTER_IMAGE.complete && CHARACTER_IMAGE.naturalWidth) {
-          const spriteSize = 86;
-          const bounce = state === 'JUMP' ? -5 : state === 'FALL' ? 2 : (isRun ? Math.sin(this.walkTimer) * 2 : bob);
+        let sprite = CHARACTER_FRAMES.idle;
+        if (isRun) sprite = frame < 2 ? CHARACTER_FRAMES.runA : CHARACTER_FRAMES.runB;
+        if (state === 'JUMP' || state === 'FALL') sprite = CHARACTER_FRAMES.jump;
+        if (sprite.complete && sprite.naturalWidth) {
+          const spriteSize = 74;
+          const idleBreath = state === 'IDLE' ? Math.sin(this.walkTimer * 1.8) * 1.2 : 0;
+          const runBounce = isRun ? Math.abs(Math.sin(this.walkTimer * Math.PI / 2)) * -2 : 0;
+          const airTilt = state === 'JUMP' ? -0.07 : (state === 'FALL' ? 0.06 : 0);
           ctx.translate(px + this.width / 2, py + this.height / 2);
           ctx.scale(this.facing, 1);
+          ctx.rotate(airTilt * this.facing);
           ctx.imageSmoothingEnabled = true;
           ctx.shadowColor = 'rgba(81,56,71,0.24)';
           ctx.shadowBlur = 8;
-          ctx.drawImage(CHARACTER_IMAGE, -spriteSize / 2, -spriteSize + 25 + bounce, spriteSize, spriteSize);
+          ctx.drawImage(sprite, -spriteSize / 2, -spriteSize / 2 - 17 + idleBreath + runBounce, spriteSize, spriteSize);
           ctx.shadowBlur = 0;
           if (this.hurtFlashTimer > 0) {
             ctx.globalAlpha = 0.28;
@@ -2384,11 +2399,12 @@
         const mascotSize = portrait ? clamp(this.width * 0.58, 200, 250) : (compact ? Math.min(190, this.height * 0.64) : clamp(this.width * 0.34, 190, 330));
         const mascotX = portrait ? centerX + 22 : (compact ? centerX + this.width * 0.25 : centerX + Math.min(this.width * 0.28, 260));
         const mascotY = portrait ? Math.min(this.height - mascotSize * 0.52 - 28, centerY + 155) : (compact ? centerY + 12 : centerY + 35);
-        if (CHARACTER_IMAGE.complete && CHARACTER_IMAGE.naturalWidth) {
+        const menuCharacter = CHARACTER_FRAMES.idle;
+        if (menuCharacter.complete && menuCharacter.naturalWidth) {
           ctx.imageSmoothingEnabled = true;
           ctx.shadowColor = 'rgba(81,56,71,.2)';
           ctx.shadowBlur = 18;
-          ctx.drawImage(CHARACTER_IMAGE, mascotX - mascotSize / 2, mascotY - mascotSize / 2, mascotSize, mascotSize);
+          ctx.drawImage(menuCharacter, mascotX - mascotSize / 2, mascotY - mascotSize / 2, mascotSize, mascotSize);
           ctx.shadowBlur = 0;
         }
 
