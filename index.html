@@ -133,6 +133,328 @@
       return segmentIntersectsRect(x1, y1, x2, y2, rect);
     }
 
+    class AudioManager {
+      constructor() {
+        this.context = null;
+        this.masterGain = null;
+        this.musicGain = null;
+        this.sfxGain = null;
+        this.compressor = null;
+        this.noiseBuffer = null;
+        this.unlocked = false;
+        this.scene = 'menu';
+        this.step = 0;
+        this.nextNoteTime = 0;
+        this.schedulerId = null;
+        this.musicVoices = new Set();
+        this.lastSfxAt = new Map();
+        this.musicEnabled = this.readSetting('taffy_music_enabled', true);
+        this.sfxEnabled = this.readSetting('taffy_sfx_enabled', true);
+        document.addEventListener('visibilitychange', () => this.handleVisibilityChange());
+      }
+
+      readSetting(key, fallback) {
+        try {
+          const value = window.localStorage.getItem(key);
+          return value === null ? fallback : value === 'true';
+        } catch (error) {
+          return fallback;
+        }
+      }
+
+      saveSetting(key, value) {
+        try {
+          window.localStorage.setItem(key, String(value));
+        } catch (error) {
+          // Storage can be disabled in private browsing; audio still works for this session.
+        }
+      }
+
+      createGraph() {
+        if (this.context) return;
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        this.context = new AudioContextClass();
+        this.masterGain = this.context.createGain();
+        this.musicGain = this.context.createGain();
+        this.sfxGain = this.context.createGain();
+        this.compressor = this.context.createDynamicsCompressor();
+        this.compressor.threshold.value = -18;
+        this.compressor.knee.value = 18;
+        this.compressor.ratio.value = 5;
+        this.compressor.attack.value = 0.004;
+        this.compressor.release.value = 0.18;
+        this.musicGain.gain.value = this.musicEnabled ? 0.42 : 0;
+        this.sfxGain.gain.value = this.sfxEnabled ? 0.72 : 0;
+        this.masterGain.gain.value = 0.78;
+        this.musicGain.connect(this.masterGain);
+        this.sfxGain.connect(this.masterGain);
+        this.masterGain.connect(this.compressor);
+        this.compressor.connect(this.context.destination);
+        this.noiseBuffer = this.createNoiseBuffer();
+      }
+
+      async unlock() {
+        this.createGraph();
+        if (!this.context) return false;
+        if (this.unlocked && this.context.state === 'running') return true;
+        // The method is called directly from a user gesture, so sounds can be queued
+        // immediately while resume() completes on browsers that start suspended.
+        this.unlocked = true;
+        if (this.context.state === 'suspended') {
+          try {
+            await this.context.resume();
+          } catch (error) {
+            this.unlocked = false;
+            return false;
+          }
+        }
+        this.unlocked = this.context.state === 'running';
+        if (this.unlocked && this.musicEnabled && (this.scene === 'menu' || this.scene === 'playing')) {
+          this.startScheduler(true);
+        }
+        return this.unlocked;
+      }
+
+      createNoiseBuffer() {
+        const length = Math.floor(this.context.sampleRate * 0.5);
+        const buffer = this.context.createBuffer(1, length, this.context.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
+        return buffer;
+      }
+
+      midi(note) {
+        return 440 * Math.pow(2, (note - 69) / 12);
+      }
+
+      tone(frequency, start, duration, options = {}) {
+        if (!this.context || !Number.isFinite(frequency)) return;
+        const oscillator = this.context.createOscillator();
+        const envelope = this.context.createGain();
+        const bus = options.bus === 'music' ? this.musicGain : this.sfxGain;
+        const volume = Math.max(0.0001, options.volume || 0.08);
+        const attack = Math.min(options.attack || 0.008, duration * 0.35);
+        oscillator.type = options.type || 'sine';
+        oscillator.frequency.setValueAtTime(frequency, start);
+        if (options.endFrequency) {
+          oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, options.endFrequency), start + duration);
+        }
+        if (options.detune) oscillator.detune.value = options.detune;
+        envelope.gain.setValueAtTime(0.0001, start);
+        envelope.gain.exponentialRampToValueAtTime(volume, start + attack);
+        envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        oscillator.connect(envelope);
+        envelope.connect(bus);
+        if (options.bus === 'music') this.musicVoices.add(oscillator);
+        oscillator.start(start);
+        oscillator.stop(start + duration + 0.02);
+        oscillator.onended = () => {
+          this.musicVoices.delete(oscillator);
+          oscillator.disconnect();
+          envelope.disconnect();
+        };
+      }
+
+      noise(start, duration, options = {}) {
+        if (!this.context || !this.noiseBuffer) return;
+        const source = this.context.createBufferSource();
+        const filter = this.context.createBiquadFilter();
+        const envelope = this.context.createGain();
+        source.buffer = this.noiseBuffer;
+        filter.type = options.filterType || 'lowpass';
+        filter.frequency.value = options.frequency || 900;
+        envelope.gain.setValueAtTime(Math.max(0.0001, options.volume || 0.08), start);
+        envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        source.connect(filter);
+        filter.connect(envelope);
+        envelope.connect(options.bus === 'music' ? this.musicGain : this.sfxGain);
+        source.start(start);
+        source.stop(start + duration);
+        source.onended = () => {
+          source.disconnect();
+          filter.disconnect();
+          envelope.disconnect();
+        };
+      }
+
+      setMusicEnabled(enabled) {
+        this.musicEnabled = Boolean(enabled);
+        this.saveSetting('taffy_music_enabled', this.musicEnabled);
+        if (!this.context) return;
+        const now = this.context.currentTime;
+        this.musicGain.gain.cancelScheduledValues(now);
+        this.musicGain.gain.setTargetAtTime(this.musicEnabled ? 0.42 : 0.0001, now, 0.04);
+        if (this.musicEnabled && this.unlocked && (this.scene === 'menu' || this.scene === 'playing')) {
+          this.startScheduler(true);
+        } else if (!this.musicEnabled) {
+          this.stopScheduler();
+        }
+      }
+
+      setSfxEnabled(enabled) {
+        this.sfxEnabled = Boolean(enabled);
+        this.saveSetting('taffy_sfx_enabled', this.sfxEnabled);
+        if (!this.context) return;
+        const now = this.context.currentTime;
+        this.sfxGain.gain.cancelScheduledValues(now);
+        this.sfxGain.gain.setTargetAtTime(this.sfxEnabled ? 0.72 : 0.0001, now, 0.025);
+      }
+
+      setScene(scene) {
+        if (this.scene === scene && (scene === 'menu' || scene === 'playing')) return;
+        this.scene = scene;
+        this.stopScheduler();
+        this.stopMusicVoices();
+        this.step = 0;
+        if (!this.unlocked || !this.context || !this.musicEnabled) return;
+        if (scene === 'menu' || scene === 'playing') {
+          this.startScheduler(true);
+        } else {
+          this.playStinger(scene);
+        }
+      }
+
+      startScheduler(reset = false) {
+        if (!this.context || !this.unlocked || !this.musicEnabled || document.hidden) return;
+        if (reset) {
+          this.step = 0;
+          this.nextNoteTime = this.context.currentTime + 0.06;
+        }
+        if (this.schedulerId !== null) return;
+        this.schedulerId = window.setInterval(() => this.scheduleAhead(), 25);
+        this.scheduleAhead();
+      }
+
+      stopScheduler() {
+        if (this.schedulerId !== null) {
+          window.clearInterval(this.schedulerId);
+          this.schedulerId = null;
+        }
+      }
+
+      stopMusicVoices() {
+        if (!this.context) return;
+        const stopAt = this.context.currentTime + 0.025;
+        for (const oscillator of this.musicVoices) {
+          try {
+            oscillator.stop(stopAt);
+          } catch (error) {
+            // A voice may already be ending; its onended handler will clean it up.
+          }
+        }
+      }
+
+      scheduleAhead() {
+        if (!this.context || this.context.state !== 'running') return;
+        const secondsPerStep = 60 / 132 / 4;
+        while (this.nextNoteTime < this.context.currentTime + 0.12) {
+          this.scheduleMusicStep(this.step, this.nextNoteTime);
+          this.nextNoteTime += secondsPerStep;
+          this.step = (this.step + 1) % 64;
+        }
+      }
+
+      scheduleMusicStep(step, time) {
+        const position = step % 16;
+        const bar = Math.floor(step / 16);
+        const chords = [[60, 64, 67], [67, 71, 74], [69, 72, 76], [65, 69, 72]];
+        const melodies = [
+          [76, 79, 81, 79, 76, 74, 72, 74],
+          [74, 76, 79, 81, 79, 76, 74, 71],
+          [76, 81, 83, 81, 79, 76, 74, 76],
+          [72, 74, 76, 79, 76, 74, 71, 72]
+        ];
+        const chord = chords[bar];
+        if (position === 0 || position === 8) {
+          chord.forEach((note, index) => this.tone(this.midi(note), time, this.scene === 'menu' ? 0.72 : 0.42, {
+            type: 'sine', volume: this.scene === 'menu' ? 0.018 : 0.014, attack: 0.03, detune: index === 1 ? 3 : 0, bus: 'music'
+          }));
+        }
+        const melodyIndex = Math.floor(position / 2);
+        if (position % (this.scene === 'menu' ? 4 : 2) === 0) {
+          const note = melodies[bar][melodyIndex];
+          this.tone(this.midi(note), time, 0.18, { type: 'triangle', volume: this.scene === 'menu' ? 0.035 : 0.045, bus: 'music' });
+          this.tone(this.midi(note + 12), time, 0.12, { type: 'sine', volume: 0.012, bus: 'music' });
+        }
+        if (this.scene === 'playing') {
+          if (position % 4 === 0) {
+            this.tone(this.midi(chord[0] - 24), time, 0.2, { type: 'square', volume: 0.022, bus: 'music' });
+          }
+          if (position % 4 === 2) this.noise(time, 0.045, { frequency: 5200, volume: 0.014, bus: 'music', filterType: 'highpass' });
+          if (position === 4 || position === 12) this.noise(time, 0.08, { frequency: 1200, volume: 0.025, bus: 'music' });
+        }
+      }
+
+      playStinger(scene) {
+        if (!this.context || !this.musicEnabled) return;
+        const now = this.context.currentTime + 0.04;
+        const notes = scene === 'victory' ? [72, 76, 79, 84] : [76, 72, 69, 64];
+        notes.forEach((note, index) => {
+          this.tone(this.midi(note), now + index * 0.12, index === notes.length - 1 ? 0.55 : 0.2, {
+            type: scene === 'victory' ? 'triangle' : 'sine', volume: 0.06, bus: 'music'
+          });
+        });
+      }
+
+      playSfx(name, options = {}) {
+        if (!this.context || !this.unlocked || !this.sfxEnabled) return;
+        const cooldowns = { land: 80, warning: 180, explosion: 90, laser: 120, ui: 45 };
+        const nowMs = performance.now();
+        const last = this.lastSfxAt.get(name) || -Infinity;
+        if (nowMs - last < (cooldowns[name] || 0)) return;
+        this.lastSfxAt.set(name, nowMs);
+        const now = this.context.currentTime + 0.005;
+        const intensity = clamp(options.intensity || 0.6, 0.15, 1);
+        if (name === 'ui') {
+          this.tone(620, now, 0.07, { type: 'sine', volume: 0.035, endFrequency: 760 });
+        } else if (name === 'jump') {
+          this.tone(430, now, 0.15, { type: 'triangle', volume: 0.07, endFrequency: 820 });
+        } else if (name === 'drop') {
+          this.tone(520, now, 0.11, { type: 'triangle', volume: 0.045, endFrequency: 250 });
+        } else if (name === 'land') {
+          this.tone(150, now, 0.09, { type: 'sine', volume: 0.035 + intensity * 0.045, endFrequency: 82 });
+          this.noise(now, 0.055, { frequency: 650, volume: 0.018 + intensity * 0.025 });
+        } else if (name === 'hit') {
+          this.tone(240, now, 0.16, { type: 'sawtooth', volume: 0.07, endFrequency: 95 });
+          this.noise(now, 0.13, { frequency: 1300, volume: 0.055 });
+        } else if (name === 'pickup') {
+          [76, 81, 84, 88].forEach((note, index) => this.tone(this.midi(note), now + index * 0.055, 0.16, { type: 'triangle', volume: 0.05 }));
+        } else if (name === 'warning') {
+          this.tone(740, now, 0.09, { type: 'square', volume: 0.035 });
+          this.tone(880, now + 0.11, 0.09, { type: 'square', volume: 0.028 });
+        } else if (name === 'hazard') {
+          this.tone(190, now, 0.2, { type: 'sawtooth', volume: 0.055, endFrequency: 105 });
+        } else if (name === 'laser') {
+          this.tone(980, now, 0.24, { type: 'sawtooth', volume: 0.055, endFrequency: 210 });
+          this.noise(now, 0.18, { frequency: 2400, volume: 0.035, filterType: 'bandpass' });
+        } else if (name === 'missile') {
+          this.tone(180, now, 0.12, { type: 'square', volume: 0.03, endFrequency: 260 });
+        } else if (name === 'explosion') {
+          this.tone(120, now, 0.18, { type: 'sine', volume: 0.065, endFrequency: 48 });
+          this.noise(now, 0.2, { frequency: 720, volume: 0.065 });
+        }
+      }
+
+      handleVisibilityChange() {
+        if (!this.context || !this.unlocked) return;
+        if (document.hidden) {
+          this.stopScheduler();
+          const now = this.context.currentTime;
+          this.musicGain.gain.cancelScheduledValues(now);
+          this.musicGain.gain.setTargetAtTime(0.0001, now, 0.025);
+          return;
+        }
+        this.context.resume().then(() => {
+          if (!this.musicEnabled) return;
+          const now = this.context.currentTime;
+          this.musicGain.gain.cancelScheduledValues(now);
+          this.musicGain.gain.setTargetAtTime(0.42, now, 0.05);
+          if (this.scene === 'menu' || this.scene === 'playing') this.startScheduler(true);
+        }).catch(() => {});
+      }
+    }
+
     class Platform {
       constructor(x, y, width, height, currentLayer, oneWay) {
         this.x = x;
@@ -803,11 +1125,13 @@
         }
 
         if (game.jumpQueued && this.onGround) {
+          game.audio.playSfx('jump');
           this.yVelocity = this.jumpPower;
           this.onGround = false;
         }
 
         if (game.dropQueued && this.onGround && this.currentLayer === 1) {
+          game.audio.playSfx('drop');
           this.currentLayer = 0;
           this.dropThroughTimer = 0.28;
           this.onGround = false;
@@ -818,10 +1142,14 @@
         game.jumpQueued = false;
         game.dropQueued = false;
 
+        const impactVelocity = this.yVelocity;
         this.moveHorizontally(game, direction, frameScale);
         this.moveVertically(game, frameScale);
         if (!wasGrounded && this.onGround) {
           this.landingTimer = 0.18;
+          if (impactVelocity > 1.5) {
+            game.audio.playSfx('land', { intensity: clamp(impactVelocity / 14, 0.2, 1) });
+          }
         }
         this.airBlend += ((!this.onGround ? 1 : 0) - this.airBlend) * clamp(deltaSeconds * 13, 0, 1);
         if (!this.onGround) {
@@ -1081,6 +1409,7 @@
       constructor(canvas) {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
+        this.audio = new AudioManager();
         this.keys = new Set();
         this.jumpQueued = false;
         this.dropQueued = false;
@@ -1107,6 +1436,9 @@
         this.menuButton = { x: 0, y: 0, width: 0, height: 0 };
         this.nextStageButton = { x: 0, y: 0, width: 0, height: 0 };
         this.menuButtons = [];
+        this.musicButton = { x: 0, y: 0, width: 42, height: 38 };
+        this.sfxButton = { x: 0, y: 0, width: 42, height: 38 };
+        this.lastPointerUiTime = -Infinity;
         this.shockwaves = [];
         this.missiles = [];
         this.lasers = [];
@@ -1165,6 +1497,7 @@
             event.preventDefault();
           }
 
+          this.audio.unlock();
           this.keys.add(event.code);
 
           if (!event.repeat && (event.code === 'Space' || event.code === 'KeyW' || event.code === 'ArrowUp')) {
@@ -1183,6 +1516,7 @@
         }, { passive: false });
 
         this.canvas.addEventListener('click', (event) => {
+          if (performance.now() - this.lastPointerUiTime < 350) return;
           const rect = this.canvas.getBoundingClientRect();
           const x = event.clientX - rect.left;
           const y = event.clientY - rect.top;
@@ -1190,9 +1524,16 @@
         });
 
         this.canvas.addEventListener('pointerdown', (event) => {
+          this.audio.unlock();
+          const point = this.getCanvasPoint(event);
+          if (this.handleAudioControl(point)) {
+            event.preventDefault();
+            this.lastPointerUiTime = performance.now();
+            return;
+          }
           if (this.gameState !== 'playing') {
             event.preventDefault();
-            const point = this.getCanvasPoint(event);
+            this.lastPointerUiTime = performance.now();
             this.handleUiClick(point.x, point.y);
             return;
           }
@@ -1215,9 +1556,11 @@
 
       handleUiClick(x, y) {
         const point = { x, y };
+        if (this.handleAudioControl(point)) return;
         if (this.gameState === 'menu') {
           for (const button of this.menuButtons) {
             if (this.isPointInRect(point, button)) {
+              this.audio.playSfx('ui');
               this.restart(button.stage);
               return;
             }
@@ -1226,14 +1569,17 @@
 
         if (this.gameState === 'victory' || this.gameState === 'defeated') {
           if (this.isPointInRect(point, this.replayButton)) {
+            this.audio.playSfx('ui');
             this.restart(this.currentStage);
             return;
           }
           if (this.isPointInRect(point, this.menuButton)) {
+            this.audio.playSfx('ui');
             this.showMenu();
             return;
           }
           if (this.gameState === 'victory' && this.currentStage === 1 && this.isPointInRect(point, this.nextStageButton)) {
+            this.audio.playSfx('ui');
             this.restart(2);
           }
         }
@@ -1241,6 +1587,22 @@
 
       isTouchControlsVisible() {
         return this.width <= 820 || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      }
+
+      handleAudioControl(point) {
+        const expand = (rect) => ({ x: rect.x - 3, y: rect.y - 5, width: rect.width + 6, height: rect.height + 10 });
+        if (this.isPointInRect(point, expand(this.musicButton))) {
+          this.audio.playSfx('ui');
+          this.audio.setMusicEnabled(!this.audio.musicEnabled);
+          return true;
+        }
+        if (this.isPointInRect(point, expand(this.sfxButton))) {
+          if (this.audio.sfxEnabled) this.audio.playSfx('ui');
+          this.audio.setSfxEnabled(!this.audio.sfxEnabled);
+          if (this.audio.sfxEnabled) this.audio.playSfx('ui');
+          return true;
+        }
+        return false;
       }
 
       getCanvasPoint(event) {
@@ -1396,6 +1758,7 @@
           this.nextHazardPlatformTime = (this.elapsedTime || 0) + 1.5;
         }
         this.layoutTouchControls();
+        this.layoutAudioControls();
 
         if (this.player) {
           const xRatio = oldWidth > 0 ? this.player.x / oldWidth : 0.5;
@@ -1468,6 +1831,16 @@
         this.dropButton.y = dropY;
       }
 
+      layoutAudioControls() {
+        const compactPortrait = this.width < 700;
+        const right = Math.max(12, Math.min(22, this.width * 0.025));
+        const top = compactPortrait ? 78 : 16;
+        this.musicButton.x = this.width - right - this.musicButton.width;
+        this.musicButton.y = top;
+        this.sfxButton.x = this.musicButton.x;
+        this.sfxButton.y = top + this.musicButton.height + 10;
+      }
+
       clearPlatformHazards() {
         for (const platform of this.airPlatforms || []) {
           platform.isHazardous = false;
@@ -1478,6 +1851,7 @@
 
       showMenu() {
         this.gameState = 'menu';
+        this.audio.setScene('menu');
         this.overlayAlpha = 1;
         this.player = null;
         this.keys.clear();
@@ -1525,6 +1899,7 @@
         this.maxMissiles = 4;
         this.maxLasers = 1;
         this.gameState = 'playing';
+        this.audio.setScene('playing');
         this.overlayAlpha = 0;
         this.shockwaves = [];
         this.missiles = [];
@@ -1617,6 +1992,7 @@
           const wasWarning = laser.state === 'warning';
           laser.update(deltaSeconds);
           if (wasWarning && laser.state === 'active') {
+            this.audio.playSfx('laser');
             this.screenFlashTimer = Math.max(this.screenFlashTimer, 0.16);
             this.spawnLaserParticles(laser);
           }
@@ -1670,6 +2046,7 @@
           }
           this.hazardPlatformState = 'active';
           this.hazardPlatformTimer = 2.2;
+          this.audio.playSfx('hazard');
           return;
         }
 
@@ -1681,6 +2058,7 @@
       }
 
       startHazardPlatformWarning() {
+        this.audio.playSfx('warning');
         this.clearPlatformHazards();
         const platforms = [...this.airPlatforms];
         while (platforms.length > 2) {
@@ -1779,6 +2157,7 @@
           );
         }
         this.rescueItem = null;
+        this.audio.playSfx('pickup');
       }
 
       updateSpawning() {
@@ -2037,6 +2416,7 @@
           y = this.height + margin;
         }
         this.missiles.push(new SeekerMissile(x, y, this.player, this.elapsedTime));
+        this.audio.playSfx('missile');
       }
 
       chooseLaserMode() {
@@ -2075,6 +2455,7 @@
         const mode = forcedMode || this.chooseLaserMode();
         this.currentLaserMode = mode;
         this.lasers.push(new CyberLaser(mode, this));
+        this.audio.playSfx('warning');
       }
 
       spawnParticle(x, y, vx, vy, size, color, life) {
@@ -2083,6 +2464,7 @@
       }
 
       spawnExplosion(x, y, count = 16) {
+        this.audio.playSfx('explosion', { intensity: clamp(count / 20, 0.4, 1) });
         const colors = [NEON_PINK, YELLOW, CYAN, '#ffffff'];
         for (let i = 0; i < count; i += 1) {
           const angle = Math.random() * Math.PI * 2;
@@ -2194,6 +2576,7 @@
 
       damagePlayer(shakeDuration, shakePower) {
         if (!this.player.takeDamage()) return false;
+        this.audio.playSfx('hit');
         this.lastDamageTime = this.elapsedTime;
         this.spawnPlayerHitParticles();
         this.triggerShake(shakeDuration, shakePower);
@@ -2210,6 +2593,7 @@
 
       endGame(state) {
         this.gameState = state;
+        this.audio.setScene(state);
         this.finalTime = Math.min(this.elapsedTime, this.totalDuration);
         this.overlayAlpha = 0;
         this.keys.clear();
@@ -2273,6 +2657,36 @@
         } else if (this.gameState !== 'playing') {
           this.drawEndOverlay(ctx);
         }
+        this.drawAudioControls(ctx);
+      }
+
+      drawAudioControls(ctx) {
+        const drawToggle = (rect, label, enabled, color) => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(rect.x, rect.y, rect.width, rect.height, 12);
+          ctx.fillStyle = enabled ? color : 'rgba(126,108,117,0.78)';
+          ctx.fill();
+          ctx.strokeStyle = COCOA;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 17px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2 + 1);
+          if (!enabled) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(rect.x + 9, rect.y + rect.height - 8);
+            ctx.lineTo(rect.x + rect.width - 8, rect.y + 8);
+            ctx.stroke();
+          }
+          ctx.restore();
+        };
+        drawToggle(this.musicButton, '乐', this.audio.musicEnabled, '#ef7ba0');
+        drawToggle(this.sfxButton, '效', this.audio.sfxEnabled, '#67c7d9');
       }
 
       drawTouchControls(ctx) {
@@ -2490,6 +2904,8 @@
         ctx.fillStyle = '#7d6572';
         ctx.font = `700 ${compact ? 11 : 13}px system-ui, sans-serif`;
         ctx.fillText('电脑：方向键移动 · 空格跳跃 · S 下落', contentX, firstY + buttonHeight * 2 + gap + 26);
+        ctx.fillStyle = '#a75a73';
+        ctx.fillText('首次操作后开启声音', contentX, firstY + buttonHeight * 2 + gap + (compact ? 43 : 47));
         ctx.restore();
       }
 
